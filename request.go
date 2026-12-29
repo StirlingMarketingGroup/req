@@ -82,11 +82,14 @@ func (r *Request) getHeader(key string) string {
 // TraceInfo returns the trace information, only available if trace is enabled
 // (see Request.EnableTrace and Client.EnableTraceAll).
 func (r *Request) TraceInfo() TraceInfo {
-	ct := r.trace
-
-	if ct == nil {
+	trace := r.trace
+	if trace == nil {
 		return TraceInfo{}
 	}
+
+	trace.mu.Lock()
+	ct := trace.clientTraceData
+	trace.mu.Unlock()
 
 	ti := TraceInfo{
 		IsConnReused:  ct.gotConnInfo.Reused,

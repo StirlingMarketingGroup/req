@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http/httptrace"
+	"sync"
 	"time"
 )
 
@@ -110,6 +111,13 @@ type TraceInfo struct {
 }
 
 type clientTrace struct {
+	// httptrace callbacks can overlap and continue after a request times out.
+	mu sync.Mutex
+	clientTraceData
+}
+
+// TraceInfo copies the data without copying the mutex.
+type clientTraceData struct {
 	getConn              time.Time
 	dnsStart             time.Time
 	dnsDone              time.Time
@@ -127,12 +135,18 @@ func (t *clientTrace) createContext(ctx context.Context) context.Context {
 		ctx,
 		&httptrace.ClientTrace{
 			DNSStart: func(_ httptrace.DNSStartInfo) {
+				t.mu.Lock()
+				defer t.mu.Unlock()
 				t.dnsStart = time.Now()
 			},
 			DNSDone: func(_ httptrace.DNSDoneInfo) {
+				t.mu.Lock()
+				defer t.mu.Unlock()
 				t.dnsDone = time.Now()
 			},
 			ConnectStart: func(_, _ string) {
+				t.mu.Lock()
+				defer t.mu.Unlock()
 				if t.dnsDone.IsZero() {
 					t.dnsDone = time.Now()
 				}
@@ -141,22 +155,34 @@ func (t *clientTrace) createContext(ctx context.Context) context.Context {
 				}
 			},
 			ConnectDone: func(net, addr string, err error) {
+				t.mu.Lock()
+				defer t.mu.Unlock()
 				t.connectDone = time.Now()
 			},
 			GetConn: func(_ string) {
+				t.mu.Lock()
+				defer t.mu.Unlock()
 				t.getConn = time.Now()
 			},
 			GotConn: func(ci httptrace.GotConnInfo) {
+				t.mu.Lock()
+				defer t.mu.Unlock()
 				t.gotConn = time.Now()
 				t.gotConnInfo = ci
 			},
 			GotFirstResponseByte: func() {
+				t.mu.Lock()
+				defer t.mu.Unlock()
 				t.gotFirstResponseByte = time.Now()
 			},
 			TLSHandshakeStart: func() {
+				t.mu.Lock()
+				defer t.mu.Unlock()
 				t.tlsHandshakeStart = time.Now()
 			},
 			TLSHandshakeDone: func(_ tls.ConnectionState, _ error) {
+				t.mu.Lock()
+				defer t.mu.Unlock()
 				t.tlsHandshakeDone = time.Now()
 			},
 		},
